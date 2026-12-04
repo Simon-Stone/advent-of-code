@@ -1,49 +1,57 @@
-from typing import Literal
+from itertools import batched
 
 import pytest
 
 
 def match_instructions(
-    instructions: str, partial_barcode: str
-) -> tuple[Literal[False], None] | tuple[Literal[True], str]:
+    instructions: list[str], partial_barcode: tuple[str, ...]
+) -> tuple[bool, list[str]]:
     """
     Checks whether the instructions match the partial barcode.
     Returns the instructions with wildcards ("?") replaced
     by whatever is needed to make the instructions match the
-    partial barcode.
+    partial barcode, or the original instructions
+    (if no replacement was needed or helpful).
     """
-    instructions: list[str] = list(instructions)
+
     for idx, (a, b) in enumerate(zip(instructions, partial_barcode)):
+        original_instructions = instructions
         if a == b or b == "?":
             continue
         if a == "?":
+            # The wildcard needs to stand for the letter from the barcode to match
             instructions[idx] = b
             continue
-        return False, None
-    return True, "".join(instructions)
+        return False, original_instructions
+    return True, instructions
 
 
 def find_min_period(barcode: str) -> int:
+    """
+    Finds the shortest sequence that can replicate the barcode,
+    always starting with the first instruction.
+    """
+
+    # Unless we find a shorter one, the period is the full length of the barcode
     min_period = len(barcode)
-    for period in range(1, len(barcode) + 1):
-        instructions: str = barcode[:period]
-        n_shifts = len(barcode) // period
-        for k in range(n_shifts):
-            start = k * period
-            stop = (k + 1) * period
-            is_match, settled_instructions = match_instructions(
-                instructions, barcode[start:stop]
+    # Start with the shortest period and increase if no complete match occurred
+    for period in range(1, len(barcode)):
+        instructions: list[str] = list(barcode[:period])
+        # For a valid period, all partial barcodes must match
+        for partial_barcode in batched(barcode, period):
+            is_match, updated_instructions = match_instructions(
+                instructions, partial_barcode
             )
             if is_match:
-                instructions = settled_instructions
+                # If this matched, we need to carry forward all replaced wildcards
+                instructions = updated_instructions
                 continue
+            # If no match occurred, this can't be a valid period, so get out
             break
         else:
-            # Check that remaining barcode still matches the period partially
-            tail = barcode[stop:]
-            if all(a == b or a == "?" or b == "?" for a, b in zip(tail, instructions)):
-                min_period = period
-                break
+            # We only get here if no break occurred during the loop
+            min_period = period
+            break
     return min_period
 
 
@@ -62,11 +70,14 @@ def part_02(long_barcode: str):
     argnames="instructions,partial_barcode,expected",
     argvalues=[
         ("ab", "aba", (True, "ab")),
-        ("ab", "acc", (False, None)),
+        ("ab", "acc", (False, "ab")),
         ("?rv", "vrvrv", (True, "vrv")),
     ],
 )
 def test_match_instructions(instructions, partial_barcode, expected):
+    instructions = list(instructions)
+    partial_barcode = tuple(partial_barcode)
+    expected = (expected[0], list(expected[1]))
     assert (
         match_instructions(instructions=instructions, partial_barcode=partial_barcode)
         == expected
@@ -95,6 +106,7 @@ def test_find_min_period(barcode, expected):
 if __name__ == "__main__":
     with open("2026/day-04/input.txt") as f:
         barcodes = f.read().split()
+
     print(part_01(barcodes))
 
     long_barcode = "".join(barcodes)

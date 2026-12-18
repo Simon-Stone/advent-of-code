@@ -1,146 +1,256 @@
-from itertools import product
-from tqdm import tqdm
-
-spell_choices = [
-    "Shield",
-    "Poison",
-    "Recharge",
-    "Magic Missile",
-    "Drain",
-]
-
-tested_strategies = set()
+def log(s, verbose=False, end="\n"):
+    if verbose:
+        print(s, end=end)
 
 
-def no_dupes(strategy):
-    for idx, spell in enumerate(strategy):
-        if spell in ["Shield", "Poison"]:
-            if any(s == spell for s in strategy[idx + 1 : idx + 3]):
-                return False
-        if spell == "Recharge":
-            if any(s == spell for s in strategy[idx + 1 : idx + 2]):
-                return False
-    return True
+def apply_effects(state, turn: str, verbose: bool = False, hard=False):
+    state = dict(state)
+
+    log(f"-- {turn.title()} -- ", verbose)
+
+    log(
+        f"- Player has {state["player_hp"]} hit points, {state["armor"]} armor, {state["mp"]} mana",
+        verbose,
+    )
+    log(f"- Boss has {state["boss_hp"]} hit points", verbose)
+
+    if hard and turn == "player":
+        state["player_hp"] -= 1
+        log(
+            f"Player loses 1 hit point. Now at: {state["player_hp"]}.",
+            verbose,
+        )
+        if state["player_hp"] <= 0:
+            return frozendict(state)
+
+    ongoing_effects = state["ongoing_effects"]
+    updated_ongoing_effects = set()
+    for ongoing_effect in ongoing_effects:
+        match ongoing_effect:
+            case ("Shield", remaining_rounds):
+                remaining_rounds -= 1
+                if remaining_rounds > 0:
+                    updated_ongoing_effects.add(("Shield", remaining_rounds))
+                    log(f"Shield's timer is now {remaining_rounds}", verbose)
+                else:
+                    state["armor"] = 0
+                    log("Shield wears off, decreasing armor by 7.", verbose)
+            case ("Poison", remaining_rounds):
+                if remaining_rounds > 0:
+                    state["boss_hp"] -= 3
+                    updated_ongoing_effects.add(("Poison", remaining_rounds - 1))
+                    log(
+                        f"Poison deals 3 damage; its timer is now {remaining_rounds - 1}",
+                        verbose,
+                    )
+                    if state["boss_hp"] <= 0:
+                        return frozendict(state)
+            case ("Recharge", remaining_rounds):
+                if remaining_rounds > 0:
+                    state["mp"] += 101
+                    log(
+                        f"Recharge provides 101 mana; its timer is now {remaining_rounds - 1}",
+                        verbose,
+                    )
+                    updated_ongoing_effects.add(("Recharge", remaining_rounds - 1))
+
+    state["ongoing_effects"] = updated_ongoing_effects
+
+    if turn == "player":
+        log(
+            f"Player casts {state["next_spell"]}",
+            verbose,
+            end="",
+        )
+        match state["next_spell"]:
+            case "Magic Missile":
+                cost = 53
+                if state["mp"] < cost:
+                    raise ValueError("Out of mana!")
+                state["mp"] -= cost
+                state["mana_spend"] += cost
+                state["boss_hp"] -= 4
+                log(", dealing 4 damage.", verbose)
+            case "Drain":
+                cost = 73
+                if state["mp"] < cost:
+                    raise ValueError("Out of mana!")
+                state["mp"] -= cost
+                state["mana_spend"] += cost
+                state["boss_hp"] -= 2
+                state["player_hp"] += 2
+                log(", dealing 2 damage, and healing 2 hit points.", verbose)
+            case "Shield":
+                cost = 113
+                if state["mp"] < cost:
+                    raise ValueError("Out of mana!")
+                state["mp"] -= cost
+                state["mana_spend"] += cost
+                state["armor"] = 7
+                state["ongoing_effects"].add(("Shield", 6))
+                log(", increasing armor by 7.", verbose)
+            case "Poison":
+                cost = 173
+                if state["mp"] < cost:
+                    raise ValueError("Out of mana!")
+                state["mp"] -= cost
+                state["mana_spend"] += cost
+                state["ongoing_effects"].add(("Poison", 6))
+                log(".", verbose)
+            case "Recharge":
+                cost = 229
+                if state["mp"] < cost:
+                    raise ValueError("Out of mana!")
+                state["mp"] -= cost
+                state["mana_spend"] += cost
+                state["ongoing_effects"].add(("Recharge", 5))
+                log(".", verbose)
+        state["next_spell"] = None
+
+    if state["boss_hp"] <= 0:
+        return frozendict(state)
+
+    if turn == "boss":
+        state["player_hp"] -= state["damage"] - state["armor"]
+        log(
+            f"Boss attacks for {state["damage"]} - {state["armor"]}={state["damage"] - state["armor"]} damage!",
+            verbose,
+        )
+
+    return frozendict(state)
 
 
-MAX_TURNS = 11
-strategies = [
-    strategy
-    for strategy in product(spell_choices, repeat=MAX_TURNS)
-    if no_dupes(strategy)
-]
-min_mana_cost = 10e6
-for turns in tqdm(strategies, total=len(strategies)):
-    is_untested = True
-    for tested_strategy in tested_strategies:
-        if tested_strategy == turns[: len(tested_strategy)]:
-            is_untested = False
-            break
-    if not is_untested:
-        continue
+def init_game(player_hp, player_mp, boss_hp, boss_damage):
+    return frozendict(
+        {
+            "player_hp": player_hp,
+            "mp": player_mp,
+            "armor": 0,
+            "boss_hp": boss_hp,
+            "damage": boss_damage,
+            "mana_spend": 0,
+            "next_spell": None,
+            "ongoing_effects": set(),
+        }  # type: ignore
+    )  # noqa: F821
 
-    boss_hp = 55
-    boss_damage = 8
-    player_hp = 50
-    player_mana = 500
-    mana_spent = 0
-    n_turn = 0
-    shield_timer = 0
-    shield_value = 0
-    poison_timer = 0
-    recharge_timer = 0
 
-    while boss_hp > 0 and player_hp > 0 and n_turn < len(turns):
-        """--- Player turn ---"""
-        player_hp -= 1
-        if player_hp <= 0:
-            tested_strategies.add(turns[: n_turn + 1])
-            break
+def prune_stack(stack, winning_spend):
+    return [state for state in stack if state["mana_spend"] < min(winning_spend)]
 
-        if shield_timer > 0:
-            shield_value = 7
-            shield_timer -= 1
 
-        if poison_timer > 0:
-            boss_hp -= 3
-            if boss_hp <= 0:
-                min_mana_cost = min(mana_spent, min_mana_cost)
-                tested_strategies.add(turns[: n_turn + 1])
-                break
-            poison_timer -= 1
+def part_01():
+    initial_game_state = init_game(50, 500, 55, 8)
 
-        if recharge_timer > 0:
-            player_mana += 101
-            recharge_timer -= 1
+    spells = ["Magic Missile", "Drain", "Shield", "Poison", "Recharge"]
+    stack = [initial_game_state | {"next_spell": spell} for spell in spells]
+    winning_spends = set()
+    while stack:
+        state = stack.pop()
+        try:
+            state = apply_effects(state, turn="player")
+        except ValueError:
+            continue
 
-        if turns[n_turn] == "Magic Missile":
-            player_mana -= 53
-            if player_mana < 0:
-                tested_strategies.add(turns[: n_turn + 1])
-                break
-            boss_hp -= 4
-            mana_spent += 53
+        if state["boss_hp"] <= 0:
+            winning_spends.add(state["mana_spend"])
+            stack = prune_stack(stack, winning_spends)
+            continue
 
-        elif turns[n_turn] == "Drain":
-            player_mana -= 73
-            if player_mana < 0:
-                tested_strategies.add(turns[: n_turn + 1])
-                break
-            boss_hp -= 2
-            player_hp += 2
-            mana_spent += 73
+        state = apply_effects(state, turn="boss")
+        if state["boss_hp"] <= 0:
+            winning_spends.add(state["mana_spend"])
+            stack = prune_stack(stack, winning_spends)
+            continue
+        if state["player_hp"] <= 0:
+            continue
+        possible_spells = [
+            spell
+            for spell in spells
+            if spell not in (x[0] for x in state["ongoing_effects"])
+        ]
+        stack.extend([state | {"next_spell": spell} for spell in possible_spells])
 
-        elif turns[n_turn] == "Shield":
-            player_mana -= 113
-            if player_mana < 0 or shield_timer > 0:
-                tested_strategies.add(turns[: n_turn + 1])
-                break
-            shield_timer = 6
-            mana_spent += 113
+    return min(winning_spends)
 
-        elif turns[n_turn] == "Poison":
-            player_mana -= 173
-            if player_mana < 0 or poison_timer > 0:
-                tested_strategies.add(turns[: n_turn + 1])
-                break
-            poison_timer = 6
-            mana_spent += 173
 
-        elif turns[n_turn] == "Recharge":
-            player_mana -= 229
-            if player_mana < 0 or recharge_timer > 0:
-                tested_strategies.add(turns[: n_turn + 1])
-                break
-            recharge_timer = 5
-            mana_spent += 229
+def part_02():
+    initial_game_state = init_game(50, 500, 55, 8)
 
-        if boss_hp <= 0:
-            min_mana_cost = min(mana_spent, min_mana_cost)
-            tested_strategies.add(turns[: n_turn + 1])
-            break
+    spells = ["Magic Missile", "Drain", "Shield", "Poison", "Recharge"]
+    stack = [initial_game_state | {"next_spell": spell} for spell in spells]
+    winning_spends = set()
+    while stack:
+        state = stack.pop()
+        try:
+            state = apply_effects(state, turn="player", hard=True)
+        except ValueError:
+            continue
 
-        """--- Boss turn ---"""
-        if shield_timer > 0:
-            shield_value = 7
-            shield_timer -= 1
+        if state["player_hp"] <= 0:
+            continue
+        if state["boss_hp"] <= 0:
+            winning_spends.add(state["mana_spend"])
+            stack = prune_stack(stack, winning_spends)
+            continue
 
-        if poison_timer > 0:
-            boss_hp -= 3
-            if boss_hp <= 0:
-                min_mana_cost = min(mana_spent, min_mana_cost)
-                tested_strategies.add(turns[: n_turn + 1])
-                break
-            poison_timer -= 1
+        state = apply_effects(state, turn="boss", hard=True)
+        if state["boss_hp"] <= 0:
+            winning_spends.add(state["mana_spend"])
+            stack = prune_stack(stack, winning_spends)
+            continue
+        if state["player_hp"] <= 0:
+            continue
 
-        if recharge_timer > 0:
-            player_mana += 101
-            recharge_timer -= 1
+        blocked_spells = [x[0] for x in state["ongoing_effects"] if x[1] > 1]
+        possible_spells = [spell for spell in spells if spell not in blocked_spells]
+        stack.extend([state | {"next_spell": spell} for spell in possible_spells])
 
-        player_hp -= boss_damage - shield_value
+    return min(winning_spends)
 
-        if mana_spent > min_mana_cost:
-            tested_strategies.add(turns[: n_turn + 1])
-            break
-        n_turn += 1
 
-print(min_mana_cost)
+# ********** Tests ***************
+
+
+def test_apply_effects():
+    initial_state = init_game(10, 250, 14, 8)
+    state = initial_state | {"next_spell": "Recharge"}
+
+    new_state = apply_effects(state, turn="player", verbose=True)
+
+    new_state = apply_effects(new_state, turn="boss", verbose=True)
+
+    new_state = apply_effects(
+        new_state | {"next_spell": "Shield"}, turn="player", verbose=True
+    )
+
+    new_state = apply_effects(new_state, turn="boss", verbose=True)
+
+    new_state = apply_effects(
+        new_state | {"next_spell": "Drain"}, turn="player", verbose=True
+    )
+
+    new_state = apply_effects(new_state, turn="boss", verbose=True)
+
+    new_state = apply_effects(
+        new_state | {"next_spell": "Poison"}, turn="player", verbose=True
+    )
+
+    new_state = apply_effects(new_state, turn="boss", verbose=True)
+
+    new_state = apply_effects(
+        new_state | {"next_spell": "Magic Missile"},
+        turn="player",
+        verbose=True,
+    )
+
+    new_state = apply_effects(
+        new_state,
+        turn="boss",
+        verbose=True,
+    )
+
+
+if __name__ == "__main__":
+    print(part_01())
+    print(part_02())

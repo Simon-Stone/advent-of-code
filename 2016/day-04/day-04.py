@@ -1,8 +1,6 @@
 from collections import Counter
 from dataclasses import dataclass
 import string
-from typing_extensions import Self
-
 
 @dataclass
 class Room:

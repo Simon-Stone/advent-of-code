@@ -1,7 +1,5 @@
 from dataclasses import dataclass
 import re
-from typing_extensions import Self
-
 
 @dataclass
 class Marker:

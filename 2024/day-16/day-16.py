@@ -24,7 +24,8 @@ def part_01(grid, start_pos):
                 return None
             if grid[next_step + facing] == "E":
                 return cost_so_far + 1
-            if grid[next_step + facing]
+            if grid[next_step + facing]:
+                pass
 
 
 def part_02(grid):

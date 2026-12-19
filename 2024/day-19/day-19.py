@@ -22,7 +22,7 @@ def n_produce(patterns, design):
     return n_ways
 
 
-def part_01(patterns, designs)
+def part_01(patterns, designs):
     return sum(can_produce(patterns, design) for design in designs)
 
 

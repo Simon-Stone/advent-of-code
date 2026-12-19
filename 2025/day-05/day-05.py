@@ -1,5 +1,4 @@
 from itertools import permutations
-from typing_extensions import Self
 
 
 class Range:

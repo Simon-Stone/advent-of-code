@@ -65,5 +65,13 @@
         "variant": "cpp",
         "algorithm": "cpp",
         "regex": "cpp"
-    }
+    },
+    "python.testing.pytestArgs": [
+        ".",
+        "--import-mode=importlib",
+        "--override-ini=python_files=day-*.py"
+    ],
+    "python.testing.unittestEnabled": false,
+    "python.testing.pytestEnabled": true,
+    "python-envs.defaultEnvManager": "ms-python.python:venv"
 }

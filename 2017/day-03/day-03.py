@@ -11,8 +11,7 @@ def build_grid(size):
     x = 0
     y = 0
     for n in range(1, size+1):
-
-
+        pass
 
 
 if __name__ == '__main__':

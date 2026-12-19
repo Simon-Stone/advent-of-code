@@ -1,6 +1,5 @@
 from dataclasses import dataclass, field
 import re
-from typing_extensions import Self
 from collections import defaultdict
 
 OUTPUTS: defaultdict[int, int] = defaultdict(int)
